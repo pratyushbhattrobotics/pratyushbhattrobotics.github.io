@@ -8,29 +8,38 @@ let active=1,state={},t=0,last=performance.now(),filter='All',running=true;
 const detail=$('#detail'),lightbox=$('#lightbox');
 let videoObserver;
 function previewMedia(p){
- if(p.video){const base=p.video.replace('.mp4','');return `<div class="video-frame"><video class="card-video" autoplay muted loop playsinline controls preload="auto" poster="media/${p.photo}" aria-label="${p.title} project demonstration"><source src="media/${base}.webm" type="video/webm"><source src="media/${p.video}" type="video/mp4"></video><button class="play-fallback" hidden aria-label="Play ${p.title} demonstration">▶ Play video</button></div>`}
- if(p.photo)return `<img src="media/${p.photo}" alt="${p.title}" loading="lazy">`;
+ const still=p.preview || (p.photo ? './media/'+p.photo : '');
+ if(p.video){
+   const base=p.video.replace(/\.mp4$/i,'');
+   return `<div class="video-frame"><img class="card-still" src="${still}" alt="${p.title}"><video class="card-video" muted loop playsinline controls preload="metadata" poster="${still}" aria-label="${p.title} project demonstration"><source src="./media/${base}.webm" type="video/webm"><source src="./media/${p.video}" type="video/mp4"></video><button type="button" class="play-fallback" aria-label="Play ${p.title} demonstration">▶ Play video</button><span class="media-error" role="status" hidden>Video unavailable · showing photo</span></div>`;
+ }
+ if(still)return `<img src="${still}" alt="${p.title}">`;
  if(p.id==='hand')return '<div class="hand-card-placeholder"><strong>Robotic hand</strong><span>Prototype in development</span></div>';
- return '<div class="slam-preview"><canvas id="slamThumb" width="500" height="280" aria-label="Illustrative depth mapping point cloud"></canvas></div>'
+ return '<div class="slam-preview"><canvas id="slamThumb" width="500" height="280" aria-label="Illustrative depth mapping point cloud"></canvas></div>';
 }
 function setupVideos(){
  if(videoObserver)videoObserver.disconnect();
  const videos=[...document.querySelectorAll('.card-video')];
- function tryPlay(v){if(v.dataset.userPaused==='true')return;v.muted=true;v.defaultMuted=true;v.playsInline=true;let p=v.play();if(p)p.catch(()=>{v.parentElement.querySelector('.play-fallback').hidden=false})}
+ function play(v){
+   if(v.dataset.failed==='true'||v.dataset.userPaused==='true')return;
+   v.muted=true;
+   v.play().catch(()=>{v.closest('.video-frame').querySelector('.play-fallback').hidden=false});
+ }
  videos.forEach(v=>{
-  let btn=v.parentElement.querySelector('.play-fallback');
-  v.addEventListener('playing',()=>btn.hidden=true);
-  v.addEventListener('error',()=>{btn.hidden=false;btn.textContent='Retry video'});
-  v.addEventListener('canplay',()=>{if(v.dataset.visible==='true')tryPlay(v)});
-  v.addEventListener('pause',()=>{if(v.dataset.visible==='true'&&!v.ended)btn.hidden=false});
-  btn.onclick=()=>{v.dataset.userPaused='false';if(v.error){const mp4=v.querySelector('source[type="video/mp4"]');if(mp4){v.src=mp4.src;v.load()}}tryPlay(v)};
-  v.addEventListener('pointerdown',()=>{v.dataset.userPaused='true'});
-  v.addEventListener('play',()=>{v.dataset.userPaused='false'});
+   const frame=v.closest('.video-frame'),btn=frame.querySelector('.play-fallback'),error=frame.querySelector('.media-error');
+   v.addEventListener('playing',()=>{frame.classList.add('is-playing');btn.hidden=true;error.hidden=true});
+   v.addEventListener('pause',()=>{frame.classList.remove('is-playing');btn.hidden=false});
+   v.addEventListener('error',()=>{v.dataset.failed='true';frame.classList.remove('is-playing');btn.hidden=true;error.hidden=false});
+   v.addEventListener('pointerdown',()=>{v.dataset.userPaused='true'});
+   btn.onclick=()=>{v.dataset.userPaused='false';play(v)};
  });
- if('IntersectionObserver' in window){
-   videoObserver=new IntersectionObserver(entries=>entries.forEach(e=>{const v=e.target;v.dataset.visible=e.isIntersecting?'true':'false';if(e.isIntersecting){tryPlay(v)}else if(!v.paused){v.pause()}}),{threshold:.18});
-   videos.forEach(v=>videoObserver.observe(v))
- }else videos.forEach(v=>{v.dataset.visible='true';tryPlay(v)});
+ if('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+   videoObserver=new IntersectionObserver(entries=>entries.forEach(e=>{
+     const v=e.target;
+     if(e.isIntersecting){play(v)}else if(!v.paused){v.pause()}
+   }),{threshold:.3});
+   videos.forEach(v=>videoObserver.observe(v));
+ }
 }
 function renderCards(){
   $('#cards').innerHTML=projects.map((p,i)=>`<article class="project-card" data-id="${p.id}" ${filter!=='All'&&p.status!==filter?'hidden':''}><div class="project-photo">${previewMedia(p)}</div><div class="card-body"><span class="status">${p.status}</span><h3>${p.title}</h3><p>${p.description}</p><div class="tags">${p.tags.map(x=>`<span class="tag">${x}</span>`).join('')}</div><div class="card-actions"><button class="text-btn" data-details="${i}">Project details</button><button class="outline" data-demo="${i}">Try demo</button></div></div></article>`).join('');
